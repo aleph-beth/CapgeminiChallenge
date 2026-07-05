@@ -1,0 +1,57 @@
+# =============================================================================
+# Hermes Agent (Nous Research) — configuration OpenAI
+# =============================================================================
+# Ce fichier est copié dans $HERMES_HOME/config.yaml (/data/config.yaml) au
+# premier démarrage du conteneur s'il n'existe pas déjà.
+#
+# Les clés API ne sont PAS stockées ici : elles viennent des variables
+# d'environnement (voir .env) :
+#   - OPENAI_API_KEY        → chat (cerveau de l'agent) + fallback voix
+#   - VOICE_TOOLS_OPENAI_KEY → STT (Whisper) + TTS ; par défaut = OPENAI_API_KEY
+# Le provider "openai" est intégré à Hermes et s'authentifie automatiquement
+# à partir de OPENAI_API_KEY (base URL https://api.openai.com/v1).
+# =============================================================================
+
+# ── Modèle de chat principal ────────────────────────────────────────────────
+# IMPORTANT : "provider: openai-api" force l'API OpenAI directe
+# (https://api.openai.com/v1, clé OPENAI_API_KEY). Sans lui, un modèle nu comme
+# "gpt-4o" est routé par défaut vers OpenRouter (→ HTTP 401 avec une clé OpenAI).
+# Mettez "gpt-4o-mini" pour réduire le coût.
+model:
+  provider: openai-api
+  # Modèle de raisonnement GPT-5.4 : supporte l'API Responses d'OpenAI
+  # (reasoning.encrypted_content) que Hermes utilise. gpt-4o ne la supporte pas
+  # (→ HTTP 400 "Encrypted content is not supported with this model").
+  model: gpt-5.4-mini
+providers: {}
+fallback_providers: []
+
+# Boîte à outils minimale pour un usage dashboard/CLI.
+toolsets: ["hermes-cli"]
+
+# ── Speech-to-Text → OpenAI Whisper ─────────────────────────────────────────
+stt:
+  enabled: true
+  provider: "openai"          # local | groq | openai | mistral | elevenlabs
+  openai:
+    model: "gpt-4o-transcribe"  # ou "whisper-1" / "gpt-4o-mini-transcribe"
+
+# ── Text-to-Speech → OpenAI ─────────────────────────────────────────────────
+tts:
+  provider: "openai"          # edge (gratuit) | openai | elevenlabs | ...
+  openai:
+    model: "gpt-4o-mini-tts"
+    voice: "alloy"            # alloy, echo, fable, onyx, nova, shimmer
+
+# ── Options voix ────────────────────────────────────────────────────────────
+voice:
+  auto_tts: false             # lecture automatique des réponses (activable dans l'UI)
+
+# ── Serveurs MCP externes (outils branchés à l'agent) ───────────────────────
+# GraphRAG « Mon Parcours Handicap » : décommentez après avoir lancé le profil rag
+# (docker compose --profile rag up -d). L'agent obtient l'outil rechercher_handicap.
+# mcp_servers:
+#   mdph:
+#     url: "http://mcp-mdph:8000/mcp"
+#     timeout: 180
+#     connect_timeout: 60

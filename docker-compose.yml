@@ -1,0 +1,124 @@
+# =============================================================================
+# Hermes (Nous Research) + Dashboard voix (STT/TTS OpenAI) — single container
+# =============================================================================
+#   1. cp .env.example .env   puis renseignez OPENAI_API_KEY
+#   2. docker compose up -d --build
+#   3. Ouvrez http://localhost:8787
+# =============================================================================
+services:
+  hermes:
+    build: .
+    image: capgemini-hermes:latest
+    container_name: capgemini-hermes
+    ports:
+      # Exposé sur localhost uniquement. Pour un accès distant, retirez le
+      # préfixe 127.0.0.1 ET définissez HERMES_WEBUI_PASSWORD dans .env.
+      - "127.0.0.1:8787:8787"
+    env_file:
+      - .env
+    environment:
+      - HERMES_WEBUI_HOST=0.0.0.0
+      - HERMES_WEBUI_PORT=8787
+    volumes:
+      # Persistance : config.yaml, sessions, skills, état du dashboard.
+      - hermes-data:/data
+      # Répertoire de travail visible dans le navigateur de fichiers.
+      - hermes-workspace:/workspace
+    restart: unless-stopped
+
+  # ── Gateway messagerie (WhatsApp via le pont Baileys) ─────────────────────
+  # Même image, lancée en mode "gateway". Sous un profile "whatsapp" : NON
+  # démarré par `docker compose up` par défaut (il refuse de tourner tant que
+  # WhatsApp n'est pas appairé). Procédure :
+  #   1) Appairer (QR) :   docker compose run --rm -it hermes-gateway pair
+  #   2) Lancer gateway :  docker compose --profile whatsapp up -d
+  # La session est persistée dans /data (volume partagé avec le dashboard).
+  hermes-gateway:
+    build: .
+    image: capgemini-hermes:latest
+    container_name: capgemini-hermes-gateway
+    profiles: ["whatsapp"]
+    command: ["gateway"]
+    env_file:
+      - .env
+    environment:
+      - WHATSAPP_ENABLED=true
+      # Mode "self-chat" (défaut) : vous écrivez dans votre discussion « Vous »
+      # et Hermes répond. Passez à "bot" pour répondre à d'autres contacts.
+      - WHATSAPP_MODE=${WHATSAPP_MODE:-self-chat}
+      # Numéros autorisés (sinon la politique "pairing" refuse tout expéditeur,
+      # y compris vous). Numéro nu avec indicatif, ex. 33612345678. Défini dans .env.
+      - WHATSAPP_ALLOWED_USERS=${WHATSAPP_ALLOWED_USERS:-}
+    volumes:
+      - hermes-data:/data
+      - hermes-workspace:/workspace
+    restart: unless-stopped
+    depends_on:
+      - hermes
+
+  # ── GraphRAG « Mon Parcours Handicap » (profil rag) ───────────────────────
+  # Moteur LightRAG (graphe + vecteurs), bindings OpenAI « éco ». N'expose le
+  # port qu'en local ; l'index vit dans le volume rag-storage.
+  lightrag:
+    image: ghcr.io/hkuds/lightrag:latest
+    container_name: capgemini-lightrag
+    profiles: ["rag"]
+    ports:
+      - "127.0.0.1:9621:9621"
+    env_file:
+      - .env
+    environment:
+      - HOST=0.0.0.0
+      - PORT=9621
+      - WORKING_DIR=/app/data/rag_storage
+      - INPUT_DIR=/app/data/inputs
+      - LLM_BINDING=openai
+      - LLM_MODEL=gpt-4o-mini
+      - LLM_BINDING_HOST=https://api.openai.com/v1
+      - LLM_BINDING_API_KEY=${OPENAI_API_KEY}
+      - EMBEDDING_BINDING=openai
+      - EMBEDDING_MODEL=text-embedding-3-small
+      - EMBEDDING_DIM=1536
+      - EMBEDDING_BINDING_HOST=https://api.openai.com/v1
+      - EMBEDDING_BINDING_API_KEY=${OPENAI_API_KEY}
+      - SUMMARY_LANGUAGE=French
+      - ENABLE_LLM_CACHE=true
+    volumes:
+      - rag-storage:/app/data/rag_storage
+      - rag-inputs:/app/data/inputs
+    restart: unless-stopped
+
+  # Proxy MCP mince : expose l'outil rechercher_handicap à Hermes (SSE :8000).
+  mcp-mdph:
+    build: ./rag/mcp-mdph
+    image: capgemini-mcp-mdph:latest
+    container_name: capgemini-mcp-mdph
+    profiles: ["rag"]
+    environment:
+      - LIGHTRAG_URL=http://lightrag:9621
+      - RAG_MODE=hybrid
+    depends_on:
+      - lightrag
+    restart: unless-stopped
+
+  # Scraper one-shot (profil rag-scrape) : remplit rag-inputs pour LightRAG.
+  #   docker compose --profile rag-scrape run --rm mdph-scraper
+  mdph-scraper:
+    build: ./rag/scraper
+    image: capgemini-mdph-scraper:latest
+    container_name: capgemini-mdph-scraper
+    profiles: ["rag-scrape"]
+    environment:
+      - OUTPUT_DIR=/app/data/inputs
+      - SCRAPER_RATE_LIMIT_S=1.0
+      # POC : limitez le nombre de pages (0 = tout le portail).
+      - SCRAPER_MAX_PAGES=${SCRAPER_MAX_PAGES:-0}
+    volumes:
+      - rag-inputs:/app/data/inputs
+    restart: "no"
+
+volumes:
+  hermes-data:
+  hermes-workspace:
+  rag-inputs:
+  rag-storage:

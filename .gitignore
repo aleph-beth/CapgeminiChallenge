@@ -1,0 +1,14 @@
+# Secrets & état local
+.env
+data/
+
+# État local Claude Code (non partagé)
+.claude/
+
+# Sources vendored clonées (récupérées via scripts/clone.sh)
+hermes-agent/
+hermes-webui/
+
+# Caches Python
+**/__pycache__/
+**/*.pyc

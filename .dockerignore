@@ -1,0 +1,13 @@
+# Réduit le contexte de build : on ne copie pas l'historique git ni les caches.
+**/.git
+**/.github
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/node_modules
+**/tests
+**/*.egg-info
+**/build
+**/dist
+.env
+data/
